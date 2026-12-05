@@ -1,4 +1,18 @@
 # Certificates
+
+## Current approach (since 1.95.0)
+Cargo now uses the certificates already installed in Tiny Core, which was the goal stated below.
+The Dockerfile and `build-locally.sh` point `CARGO_HTTP_CAINFO`, `SSL_CERT_FILE` and `SSL_CERT_DIR`
+at Tiny Core's bundle, `/usr/local/etc/ssl/certs/ca-certificates.crt`. A curl step checks
+index.crates.io, static.crates.io and static.rust-lang.org against that bundle before the build.
+Nothing in this folder is used by the build anymore: the committed certificates and
+`compare-certificate.sh` / `trust-certificate.sh` were removed. See "Certificate management"
+in the [README](../README.md), and [EXPERIMENTS.md](./EXPERIMENTS.md) for the investigation.
+
+## History (up to 1.94.0)
+Everything below describes the workaround used up to 1.94.0. The certificate files it mentions are no
+longer in this folder; they are still in the git history.
+
 For some reason I don't know yet, cargo doesn't seem to use the certificates that are in tinycore. The ca-certificates are installed, but it doesn't seem to use them.
 Here is why I have the workaround documented below. While working on the workaround, I learned some things that I documented below.
 Eventually, I would like to have cargo use the certificates already installed in tinycore and not rely on the workaround below.
@@ -138,7 +152,7 @@ Certificate:
 which is the Amazon Root CA 1 as far as I can understand by reading 
 [How to Prepare for AWS’s Move to Its Own Certificate Authority](https://aws.amazon.com/blogs/security/how-to-prepare-for-aws-move-to-its-own-certificate-authority/)
 isolating the root CA in its own PEM/.crt file and running these commands:
-``
+```sh
 openssl x509 -in amazon-root-ca1-via-openssl.crt -noout -pubkey | openssl asn1parse -noout -inform pem -out amazon-root-ca1-via-openssl.crt.key
 openssl dgst -sha256 amazon-root-ca1-via-openssl.crt.key
 ```

@@ -1,8 +1,6 @@
+# Only the arguments used in FROM need to be declared before it.
 ARG ARCHITECTURE
-ARG CHANGE_ID
-ARG RUST_VERSION
 ARG TCL_VERSION
-ARG CHANGE_ID
 FROM linichotmailca/tcl-core-x86:$TCL_VERSION-$ARCHITECTURE
 ARG CHANGE_ID
 ARG RUST_VERSION
@@ -27,26 +25,24 @@ RUN ./configure --set change-id=$CHANGE_ID \
     --set llvm.download-ci-llvm=false
 # Check the configuration.
 RUN cat bootstrap.toml
-WORKDIR /home/tc/tools/
-ENV COMPILE_DIR="/home/tc/rust-$RUST_VERSION"
-COPY --chown=tc:staff tools/get-certificate.sh .
-RUN ./get-certificate.sh $COMPILE_DIR
-COPY --chown=tc:staff certificates/crates-io-chain.crt /home/tc/certificates/
-COPY --chown=tc:staff certificates/static-crates-io-chain.crt /home/tc/certificates/
-COPY --chown=tc:staff certificates/static-crates-io-chain2.crt /home/tc/certificates/
-COPY --chown=tc:staff certificates/github-com-chain.crt /home/tc/certificates/
-COPY --chown=tc:staff tools/compare-certificate.sh .
-RUN ./compare-certificate.sh $COMPILE_DIR
-COPY --chown=tc:staff tools/trust-certificate.sh .
-RUN /home/tc/tools/trust-certificate.sh $COMPILE_DIR
-ENV CARGO_HTTP_CAINFO=/home/tc/certificates/cargo-certificates.crt
-WORKDIR /home/tc/rust/
+# Tiny Core keeps its CA bundle under /usr/local/etc/ssl and cargo does not look there
+# on its own, so point cargo, curl and Python at it explicitly.
+# See "Certificate management" in README.md.
+ENV CARGO_HTTP_CAINFO=/usr/local/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_FILE=/usr/local/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_DIR=/usr/local/etc/ssl/certs
+# Fail in seconds rather than hours if the bundle cannot validate the hosts that
+# x.py dist downloads from. No -f: only TLS or connection errors should fail this
+# step, not HTTP status codes.
+RUN for url in https://index.crates.io/config.json https://static.crates.io/ https://static.rust-lang.org/; do \
+      curl -sS -o /dev/null --cacert "$CARGO_HTTP_CAINFO" "$url" || exit 1; \
+    done
 # I deactivated the RUN ./x.py check because of memory allocation of 131072 bytes failed error with rust 1.78
 # RUN ./x.py check
-# Build the rust tools and the full installer.
-RUN PKG_CONFIG_ALLOW_CROSS=1 SSL_CERT_FILE=/usr/local/etc/ssl/certs/ca-certificates.crt SSL_CERT_DIR=/usr/local/etc/ssl/certs ./x.py dist -j $CPU_CORES 2>&1 | tee $(date --utc +%F_%H%M%S)-rust-i586-build-log.txt
-# Then if you docker compose build you'll be able to docker exec -it into it and move around or
-# docker cp files out of it.
-COPY --chown=tc:staff tools/echo_sleep.sh /home/tc/tools/
-ENTRYPOINT ["/bin/sh", "/home/tc/tools/echo_sleep.sh"]
+# Build the rust tools and the full installer. dist.sh keeps the complete output in
+# rust-$RUST_VERSION-i586.build.log and fails this step when x.py dist fails.
+COPY --chown=tc:staff tools/dist.sh /home/tc/tools/
+RUN /home/tc/tools/dist.sh rust-$RUST_VERSION-i586.build.log $CPU_CORES
+# No ENTRYPOINT: tools/copy-artifacts.sh copies the artifacts out of a container that is
+# created but never started. To look around: docker run -it --rm linichotmailca/rust-i586:<version> sh
 
