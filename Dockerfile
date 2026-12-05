@@ -1,48 +1,33 @@
-# Only the arguments used in FROM need to be declared before it.
+# Published image (linichotmailca/rust-i586:$RUST_VERSION): Tiny Core with the i586 Rust
+# toolchain installed in /usr/local and a C toolchain to link with, ready to compile Rust
+# programs. The toolchain comes from release/$RUST_VERSION, passed as the "release" build
+# context (see docker-compose.yml). The tarball itself is not in the image: it is published
+# in the GitHub release.
 ARG ARCHITECTURE
 ARG TCL_VERSION
 FROM linichotmailca/tcl-core-x86:$TCL_VERSION-$ARCHITECTURE
-ARG CHANGE_ID
 ARG RUST_VERSION
-ARG CPU_CORES=8
-WORKDIR /home/tc/tools/
-COPY --chown=tc:staff tools/tce-load-build-requirements.sh .
-RUN ./tce-load-build-requirements.sh
-WORKDIR /home/tc/
-RUN git clone --depth 1 --branch $RUST_VERSION https://github.com/rust-lang/rust
-WORKDIR /home/tc/rust/
-RUN git submodule update --init --recursive
-ENV CFLAGS="-march=pentium"
-ENV CXXFLAGS="-march=pentium"
-ENV RUST_BACKTRACE=full
-# See the comment in config.additional_settings.toml for more details about why tools is set.
-RUN ./configure --set change-id=$CHANGE_ID \
-    --set build.extended=true --set build.build=i686-unknown-linux-gnu \
-    --set build.host=i586-unknown-linux-gnu --set build.target=i586-unknown-linux-gnu \
-    --set build.tools='cargo, clippy' \
-    --set llvm.cflags='-lz -fcf-protection=none' --set llvm.cxxflags='-lz -fcf-protection=none' \
-    --set llvm.ldflags='-lz -fcf-protection=none' --set llvm.targets=X86 \
-    --set llvm.download-ci-llvm=false
-# Check the configuration.
-RUN cat bootstrap.toml
-# Tiny Core keeps its CA bundle under /usr/local/etc/ssl and cargo does not look there
-# on its own, so point cargo, curl and Python at it explicitly.
-# See "Certificate management" in README.md.
+# compiletc: rustc links programs with cc (gcc and binutils).
+# openssl: cargo needs libssl.so.3 and libcrypto.so.3.
+# ca-certificates: the CA bundle cargo uses to download crates (openssl.tcz does not pull it).
+RUN tce-load -wi compiletc.tcz openssl.tcz ca-certificates.tcz
+# Install from the tarball through a bind mount, so that the ~230 MB archive never becomes
+# a layer. The documentation (rust-docs, rust-docs-json-preview, ~850 MB) is left out.
+RUN --mount=type=bind,from=release,target=/tmp/release \
+    tar -xzf /tmp/release/rust-$RUST_VERSION-i586-unknown-linux-gnu.tar.gz -C /tmp \
+    && sudo sh /tmp/rust-$RUST_VERSION-i586-unknown-linux-gnu/install.sh --prefix=/usr/local \
+       --without=rust-docs,rust-docs-json-preview \
+    && rm -rf /tmp/rust-$RUST_VERSION-i586-unknown-linux-gnu
+# Same CA bundle settings as the builder, for cargo downloading crates in this image.
 ENV CARGO_HTTP_CAINFO=/usr/local/etc/ssl/certs/ca-certificates.crt \
     SSL_CERT_FILE=/usr/local/etc/ssl/certs/ca-certificates.crt \
     SSL_CERT_DIR=/usr/local/etc/ssl/certs
-# Fail in seconds rather than hours if the bundle cannot validate the hosts that
-# x.py dist downloads from. No -f: only TLS or connection errors should fail this
-# step, not HTTP status codes.
-RUN for url in https://index.crates.io/config.json https://static.crates.io/ https://static.rust-lang.org/; do \
-      curl -sS -o /dev/null --cacert "$CARGO_HTTP_CAINFO" "$url" || exit 1; \
-    done
-# I deactivated the RUN ./x.py check because of memory allocation of 131072 bytes failed error with rust 1.78
-# RUN ./x.py check
-# Build the rust tools and the full installer. dist.sh keeps the complete output in
-# rust-$RUST_VERSION-i586.build.log and fails this step when x.py dist fails.
-COPY --chown=tc:staff tools/dist.sh /home/tc/tools/
-RUN /home/tc/tools/dist.sh rust-$RUST_VERSION-i586.build.log $CPU_CORES
-# No ENTRYPOINT: tools/copy-artifacts.sh copies the artifacts out of a container that is
-# created but never started. To look around: docker run -it --rm linichotmailca/rust-i586:<version> sh
-
+# Check that the toolchain runs and can link a program. rustdoc and clippy are only
+# reported: toolchains up to 1.95.0 were built without them.
+RUN rustc -vV && cargo -V \
+    && (rustdoc -V || echo "rustdoc: not in this toolchain") \
+    && (cargo clippy -V || echo "clippy: not in this toolchain") \
+    && cd /tmp && cargo new --vcs none hello && cd hello \
+    && cargo build --offline && ./target/debug/hello \
+    && cd /tmp && rm -rf hello
+WORKDIR /home/tc

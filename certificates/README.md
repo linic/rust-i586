@@ -7,7 +7,7 @@ at Tiny Core's bundle, `/usr/local/etc/ssl/certs/ca-certificates.crt`. A curl st
 index.crates.io, static.crates.io and static.rust-lang.org against that bundle before the build.
 Nothing in this folder is used by the build anymore: the committed certificates and
 `compare-certificate.sh` / `trust-certificate.sh` were removed. See "Certificate management"
-in the [README](../README.md), and [EXPERIMENTS.md](./EXPERIMENTS.md) for the investigation.
+in the [README](../README.md).
 
 ## History (up to 1.94.0)
 Everything below describes the workaround used up to 1.94.0. The certificate files it mentions are no

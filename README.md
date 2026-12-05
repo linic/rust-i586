@@ -13,7 +13,7 @@ CXXFLAGS="-march=pentium"
     --set build.build=i686-unknown-linux-gnu \
     --set build.host=i586-unknown-linux-gnu \
     --set build.target=i586-unknown-linux-gnu \
-    --set build.tools='cargo, clippy' \
+    --set build.tools=cargo,clippy,rustdoc \
     --set llvm.cflags='-lz -fcf-protection=none' \
     --set llvm.cxxflags='-lz -fcf-protection=none' \
     --set llvm.ldflags='-lz -fcf-protection=none' \
@@ -36,12 +36,21 @@ The `i586` target comes from [Building Rust for a Pentium 2](https://ww1.thecode
 Available on Docker Hub:
 [https://hub.docker.com/repository/docker/linichotmailca/rust-i586/general](https://hub.docker.com/repository/docker/linichotmailca/rust-i586/general)
 
-Note: images are large. The 1.86.0 image takes ~42 GB pulled.
+From 1.96.0, the image is Tiny Core with the toolchain installed in `/usr/local` (without the documentation) and `compiletc` to link, so it can compile Rust programs directly:
+
+```sh
+docker run --rm -v "$PWD":/home/tc/src -w /home/tc/src linichotmailca/rust-i586:1.96.0 cargo build --release
+```
+
+The container runs as the image's `tc` user (see `docker run --rm linichotmailca/rust-i586:1.96.0 id`). If your project belongs to another uid, add `--user "$(id -u):$(id -g)" -e HOME=/tmp`.
+
+The tarball is not in the image; get it from the GitHub release. Images up to 1.95.0 are the whole build tree instead (the 1.86.0 image takes ~42 GB pulled), with the tarball at `/home/tc/rust/build/dist/`.
 
 ## Building
 
 `make build` — builds using Docker (default).
 `make build-locally` — works inside a 32-bit Tiny Core Linux user space.
+`make image` — only rebuilds the published image from `release/$RUST_VERSION`.
 
 Approximate build times:
 - `make build` for 1.95.0: ~15h on AMD Phenom II X6 + mechanical SATA
@@ -50,7 +59,14 @@ Approximate build times:
 
 The `CHANGE_ID` build arg maps to Rust's `change-id` in `bootstrap.toml`. The correct value for each release appears near the end of the build log (no error is thrown if it's wrong — the build just prints it). Update it in the `Makefile`; `tools/build.sh` writes `docker-compose.yml` from the Makefile values.
 
-`make build` builds the image, then `tools/copy-artifacts.sh` copies the tarball, the build log (`rust-$V-i586.build.log`) and `rust-$V-i586.bootstrap.toml` into `release/$V/`, and writes the checksums and the GPG signature.
+`make build` (`tools/build.sh`):
+
+1. builds a local builder image (`Dockerfile.builder`): Tiny Core with the build requirements and the scripts;
+2. runs `tools/build-locally.sh` in a container from it. The source checkout and the build tree go in `WORK_ROOT/RUST_VERSION` on the host (`WORK_ROOT` in the Makefile), not in an image. The directory is never deleted, and running `make build` again for the same version resumes the build;
+3. `tools/copy-artifacts.sh` copies the tarball, its checksums, the build log (`rust-$V-i586.build.log`) and `rust-$V-i586.bootstrap.toml` into `release/$V/`, and signs the tarball;
+4. builds the published image (`Dockerfile`, through `docker-compose.yml`) with the toolchain installed from `release/$V/`.
+
+See `runbook/BUILD_AND_RELEASE.md` for the full procedure.
 
 ## Certificate management
 
@@ -59,17 +75,17 @@ During `x.py dist`, the build downloads from three hosts:
 - cargo fetches crates from index.crates.io and static.crates.io;
 - bootstrap downloads the stage0 toolchain from static.rust-lang.org, using curl.
 
-`ca-certificates.tcz` installs Tiny Core's CA bundle at `/usr/local/etc/ssl/certs/ca-certificates.crt`. cargo does not find it there on its own, so the Dockerfile (and `build-locally.sh`) point `CARGO_HTTP_CAINFO`, `SSL_CERT_FILE` and `SSL_CERT_DIR` at it. Before the long build starts, a curl step checks the three hosts against that bundle, so a missing root CA fails the build in seconds instead of hours.
+`ca-certificates.tcz` installs Tiny Core's CA bundle at `/usr/local/etc/ssl/certs/ca-certificates.crt`. cargo does not find it there on its own, so `Dockerfile.builder` and `build-locally.sh` point `CARGO_HTTP_CAINFO`, `SSL_CERT_FILE` and `SSL_CERT_DIR` at it. Before the long build starts, `build-locally.sh` checks the three hosts against that bundle with curl, so a missing root CA fails the build in seconds instead of hours.
 
 What gets downloaded is protected by hashes, not by certificate pinning. cargo checks every crate against the checksum in `Cargo.lock`, and bootstrap checks the stage0 tarballs against the sha256 values in `src/stage0`. Those hashes come from the `rust-lang/rust` clone at the release tag.
 
-Up to 1.94.0, the build compared each server's live certificates with copies committed in `certificates/` and stopped when a server had rotated its certificate. That check was removed for 1.95.0: it guarded hosts the build doesn't download from, and it broke every time a leaf certificate was renewed. See `certificates/README.md` and `plan/CERTIFICATES_FRICTION_REMOVAL_PLAN.md`.
+Up to 1.94.0, the build compared each server's live certificates with copies committed in `certificates/` and stopped when a server had rotated its certificate. That check was removed for 1.95.0: it guarded hosts the build doesn't download from, and it broke every time a leaf certificate was renewed. See `certificates/README.md`.
 
 ### If the TLS check fails
 
 1. Save what each host presents: `tools/get-certificate.sh /tmp/certificates`.
 2. Inspect a chain. `tools/show-cert-info.sh /tmp/certificates/<host>.crt` shows the first certificate, and `openssl crl2pkcs7 -nocrl -certfile /tmp/certificates/<host>.crt | openssl pkcs7 -print_certs -noout` lists them all.
-3. If the chain ends in a root CA that is missing from `ca-certificates.tcz`, add that root in the Dockerfile before the check: copy its PEM file into `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`.
+3. If the chain ends in a root CA that is missing from `ca-certificates.tcz`, add that root in `Dockerfile.builder`: copy its PEM file into `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`.
 
 ## Related projects
 
@@ -81,4 +97,4 @@ Up to 1.94.0, the build compared each server's live certificates with copies com
 
 - [Tiny Core Linux Forum — ThinkPad 560Z Core Project](http://forum.tinycorelinux.net/index.php/topic,26359.msg170383.html#msg170383)
 
-With the toolchain installed on TCL, it's possible to build Rust programs on the 560Z natively. Building is slow, but the Docker image contains the exact same compiler, so it is practical to build on a faster machine in a container from the image and copy the binaries out with `docker cp`. The container doesn't need to be running for `docker cp`.
+With the toolchain installed on TCL, it's possible to build Rust programs on the 560Z natively. Building is slow, but the Docker image contains the exact same compiler, so it is practical to build on a faster machine with the image (see "Docker Images" above) and copy the binaries to the 560Z.

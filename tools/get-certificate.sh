@@ -10,7 +10,7 @@
 # Saves the TLS certificate chain that each host contacted by the
 # build presents, one file per host, to inspect with
 # show-cert-info.sh or cat-cert-info.sh. Useful when the TLS check
-# in the Dockerfile fails. See "Certificate management" in
+# in tools/build-locally.sh fails. See "Certificate management" in
 # README.md.
 ##################################################################
 

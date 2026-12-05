@@ -1,3 +1,7 @@
+# Not read by the build. The tools are chosen with --set build.tools in the Dockerfile and
+# tools/build-locally.sh: no spaces in the list (configure.py does not trim them, so
+# 'cargo, clippy' made the second entry " clippy"), and rustdoc must be listed or it is not shipped.
+# The notes below explain why the list is set at all.
 # Starting with 1.77.1, when extended = true is set in config.toml, miri is built. 
 # Some time after "Building tool miri" is seen in the build logs, there's an error about "could not find native static library `ffi` perhaps an -L flag is missing"i
 # I later found this thread discussing miri https://github.com/rust-lang/rust/issues/100134
