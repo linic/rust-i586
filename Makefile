@@ -1,8 +1,8 @@
 # Build rust-$RUST_VERSION-i586-unknown-linux-gnu.tar.gz
 ARCHITECTURE=x86
-CHANGE_ID=154508
+CHANGE_ID=154587
 CPU_CORES=6
-RUST_VERSION=1.96.0
+RUST_VERSION=1.97.0
 TCL_VERSION=17.1
 # Host directory for the Docker build: one subdirectory per version holds the source
 # checkout and the build tree. Never deleted by the scripts.
