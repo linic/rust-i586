@@ -7,8 +7,9 @@ whether it helps. Use it around a build; the settings affect the whole machine u
 
 ## What it does
 
-Linux first writes files to RAM ("dirty" pages) and copies them to disk in the background. By default
-it starts copying when either:
+Linux first writes files to RAM ("dirty" pages) and copies them to disk in the background. Reads are
+already served from RAM once a file is in the page cache; see "Memory: why used stays low" in
+`runbook/OBSERVING_A_BUILD.md`. By default the kernel starts copying dirty pages to disk when either:
 
 - the data is older than 30 s (`vm.dirty_expire_centisecs = 3000`), or
 - dirty data exceeds 10% of available memory (`vm.dirty_background_ratio = 10`, about 1.5 GB here).
@@ -72,13 +73,16 @@ How to read them:
 | Where | Column | Meaning |
 |---|---|---|
 | vmstat | `wa` | % of time the CPU sat idle waiting for the disk |
-| vmstat | `id` | % of time the CPU had nothing to do (a serial stretch of the build) |
+| vmstat | `id` | % of time the CPU had nothing to do, for example during a serial stretch |
 | vmstat | `us` + `sy` | % of time the CPU was working |
 | vmstat | `b` / `r` | processes blocked on I/O / ready to run |
 | iostat | `%util` | near 100 means the disk is saturated |
 
-In `top`, press `1` to see each core. One core at 100% and the others idle means a serial stretch: no disk
-setting helps there. A high `wa` and processes in state `D` mean the build is waiting for the disk.
+In `top`, press `1` to see each core. One core at 100% and the others idle means only one task can run at
+that moment: a serial stretch. During the compile, it's one crate that the others are waiting for; while
+cloning, it's git's single-threaded work. No disk setting helps there; only a faster core would. A high `wa`
+and processes in state `D` mean the build is waiting for the disk. `runbook/OBSERVING_A_BUILD.md` goes
+through what each phase of the build looks like.
 
 Stop the recording after the build:
 
@@ -110,8 +114,51 @@ machine), put them in `/etc/sysctl.d/90-writeback.conf`, one `name = value` line
 
 ---
 
-## If `wa` stays high
+## Going further: RAM disks
 
-The next step is a compressed RAM disk (zram) for the build tree, with Rust's `build.build-dir` pointing
-at it. It needs the build tree to fit compressed in RAM (unknown ratio, ~20 GB uncompressed), and a crash
-then means starting over, since nothing in zram survives a reboot. Not set up in this repo yet.
+Not used by the build, and not tested here. With the build tree in a host directory, 1.96.0 took
+3 h 45 min, so check the `wa` numbers before trying this.
+
+Three Linux features have similar names:
+
+- **tmpfs** is a RAM disk: a filesystem that lives in the page cache, using RAM only for what is stored in
+  it. It has no compression, so the ~20 GB build tree doesn't fit in 16 GB of RAM.
+- **zram** is a block device stored compressed in RAM. With a filesystem on it, it is a compressed RAM
+  disk. It can also be used as swap.
+- **zswap** is a compressed cache in front of an existing swap device on disk. This machine has no swap,
+  so it doesn't apply.
+
+A compressed RAM disk for the build tree would look like this:
+
+```sh
+sudo modprobe zram
+DEV=$(sudo zramctl --find --size 24G --algorithm lz4)      # 24G = capacity before compression
+echo 11G | sudo tee /sys/block/$(basename $DEV)/mem_limit  # hard cap on RAM: writes fail past it
+sudo mkfs.ext4 -q -m 0 -O ^has_journal $DEV                # no journal, no reserved blocks
+sudo mkdir -p /mnt/rambuild
+sudo mount -o noatime,discard $DEV /mnt/rambuild           # discard: deleted files free their RAM
+sudo chown 1001:50 /mnt/rambuild                           # tc:staff; check with `id` in the builder image
+zramctl                                                    # DATA = stored, COMPR = compressed, TOTAL = RAM used
+```
+
+Then:
+
+- point Rust's build directory at it, with `./configure … --set build.build-dir=…` and a second `-v` mount
+  on `docker run`;
+- copy the release files to the disk before tearing it down: `sudo umount /mnt/rambuild` and
+  `sudo zramctl --reset $DEV`.
+
+Choices and costs:
+
+- **`discard` is essential:** without it, deleted files keep using zram memory.
+- **lz4, not zstd:** compression takes CPU away from compiling; zstd compresses better but costs more.
+- **The compression ratio decides whether it fits, and it's unknown for this build tree.** At 3:1,
+  ~20 GB takes about 7 GB of RAM; at 2:1, about 10 GB, which is tight next to the compilers and the OS.
+  `mem_limit` makes a full zram fail the build instead of starving the machine.
+- **Nothing in zram survives an unmount, a reboot or a power cut.** A crash means starting over: this
+  gives up the resume ability of the host directory.
+
+A variant is tmpfs plus zram used as swap. The kernel then compresses the least-used tmpfs pages into
+zram, so a tmpfs larger than RAM works. When both fill up, though, the kernel's out-of-memory killer picks
+a process to kill instead of reporting a clean "disk full". Even without RAM disks, a zram swap is worth
+having on a machine with no swap; on Debian, `systemd-zram-generator` or `zram-tools` sets one up at boot.

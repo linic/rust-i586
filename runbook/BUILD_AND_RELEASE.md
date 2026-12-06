@@ -43,11 +43,23 @@ Optional: keep writes in RAM longer during the build, see `runbook/RAM_WRITEBACK
 
 ## 1. Start the build
 
-Run it in tmux: `make build` blocks for the whole build (10+ hours).
+Run it in tmux: `make build` blocks for the whole build (3 h 45 min for 1.96.0 on the Phenom II X6).
 
 ```sh
 make build
 ```
+
+Docker prints this warning when it builds the builder image, and again for the published image:
+
+```
+InvalidDefaultArgInFrom: Default value for ARG linichotmailca/tcl-core-x86:$TCL_VERSION-$ARCHITECTURE
+results in empty or invalid base image name
+```
+
+It's harmless. The `ARG`s used in `FROM` have no default values, so a build run without `--build-arg`
+would ask for the image `tcl-core-x86:-`. `tools/build.sh` always passes both values. Giving the `ARG`s
+defaults (`ARG ARCHITECTURE=x86`, `ARG TCL_VERSION=17.1`) would silence it, at the cost of repeating the
+Makefile values in the Dockerfiles.
 
 If the terminal closes, the build container keeps running; finish with step 3.
 
@@ -77,6 +89,9 @@ tail -f $WORK/rust/rust-$RUST_VERSION-i586.build.log
 # Still running?
 sudo docker ps --filter name=rust-i586-build
 ```
+
+`runbook/OBSERVING_A_BUILD.md` explains what each phase looks like in `top` (the clone, LLVM, the Rust
+compile) and what limits it: the speed of one core, the number of cores, or the disk.
 
 To see whether the build waits for the disk or for the CPU, see "Measure" in `runbook/RAM_WRITEBACK.md`.
 
@@ -179,6 +194,7 @@ gh release create "$RUST_VERSION" --title "$RUST_VERSION" \
 cd -
 ```
 
+`tools/gh-release-create.sh $RUST_VERSION`, run from the root of the repo, does the same.
 Without `gh`, create the release on github.com and upload the same seven files.
 If the key ever changes, export only your own key (`gpg --armor --export <your key id> > linic.asc`):
 a plain `gpg --armor --export` writes every key in the keyring.

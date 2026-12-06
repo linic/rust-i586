@@ -53,7 +53,9 @@ The tarball is not in the image; get it from the GitHub release. Images up to 1.
 `make image` — only rebuilds the published image from `release/$RUST_VERSION`.
 
 Approximate build times:
-- `make build` for 1.95.0: ~15h on AMD Phenom II X6 + mechanical SATA
+- `make build` for 1.97.0: 4h 16m on AMD Phenom II X6 + mechanical SATA + write-back settings (build tree in a host directory)
+- `make build` for 1.96.0: 3h 45m on AMD Phenom II X6 + mechanical SATA + write-back settings (build tree in a host directory)
+- `make build` for 1.95.0: ~15h on AMD Phenom II X6 + mechanical SATA (build tree inside the image)
 - `make build-locally` for 1.94.0: ~4h 48m on AMD Phenom II X6 + mechanical SATA
 - `make build` for 1.86.0: ~3h 8m on AMD FX-9590 + SATA III SSD
 
