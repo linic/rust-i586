@@ -113,7 +113,12 @@ This phase is most of the build. Roughly in this order:
   up to `CPU_CORES` at once, but the compiler's crates depend on each other in long chains. Dozens of
   crates wait for a central one like `rustc_middle`, so the build alternates between parallel stretches
   and serial stretches where one `rustc` runs alone.
-- **Packaging:** at the end the tarballs are assembled and compressed.
+- **Packaging:** at the end the tarballs are assembled and compressed. Up to 1.98.0, `x.py dist` also
+  built two source archives, `rustc-$V-src` and `rustc-$V-src-gpl`. For each, it linked the whole
+  source tree into a staging directory, vendored every crate, and compressed the result. The `-gpl`
+  one also includes `src/gcc`, which nothing else in the build reads, so its many files were read from
+  the disk cold, one by one. That kept the disk 99% busy after the `Dist rustc-$V-src-gpl` line. The
+  archives were not published, so the build now skips them (`dist.src-tarball=false`).
 
 The build triple is `i686-unknown-linux-gnu` and Tiny Core's x86 user space is 32-bit, so every compiler
 process is a 32-bit program. Each can address at most 4 GB, however much RAM the machine has.
@@ -166,7 +171,7 @@ This matters most in the single-core stretches: the clone and the serial parts o
 | 1.96.0, `make build` | In a host directory mounted into the container with write-back settings | 3 h 45 min |
 | 1.97.0, `make build` | In a host directory mounted into the container with write-back settings | 4 h 16 min |
 
-All three ran on a Phenom II X6 with a mechanical SATA disk. The difference between 1.95.0 and 1.96.0
+All of these ran on a Phenom II X6 with a mechanical SATA disk. The difference between 1.95.0 and 1.96.0
 is far larger than a version change would explain, and the removed layer export accounts for less than 2
 hours of it. The rest most likely came from no longer writing the ~20 GB build tree through the
 container's filesystem. 1.96.0 was even faster than the 1.94.0 local build; the write-back settings

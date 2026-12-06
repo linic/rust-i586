@@ -18,10 +18,25 @@ CXXFLAGS="-march=pentium"
     --set llvm.cxxflags='-lz -fcf-protection=none' \
     --set llvm.ldflags='-lz -fcf-protection=none' \
     --set llvm.targets=X86 \
-    --set llvm.download-ci-llvm=false
+    --set llvm.download-ci-llvm=false \
+    --set dist.src-tarball=false
 ```
 
+`dist.src-tarball=false` skips the two source archives (`rustc-$V-src` and `rustc-$V-src-gpl`) that `x.py dist` builds by default; see "Rebuilding from source" below.
+
+`tools/dist.sh` then runs `./x.py dist --set 'dist.compression-formats=["gz"]'`, so every package is compressed as `.tar.gz` only, instead of `.tar.gz` and `.tar.xz`. This setting is not in `bootstrap.toml`, because `configure` can't set a list for it.
+
 The `i586` target comes from [Building Rust for a Pentium 2](https://ww1.thecodecache.net/projects/p2-rust/). The target could theoretically make Rust work on original Pentiums, but there is an open bug ([#93059](https://github.com/rust-lang/rust/issues/93059)) about CET opcodes on i586 processors.
+
+### Rebuilding from source
+
+The toolchain is built from the unmodified upstream source at the version's tag. To rebuild it, you need:
+
+- the source: the Rust project's source tarball (`https://static.rust-lang.org/dist/rustc-$V-src.tar.xz`) or the git tag;
+- the configuration: `rust-$V-i586.bootstrap.toml`, published in each GitHub release;
+- the environment: Tiny Core 17.1/x86 with the packages in `tools/tce-load-build-requirements.sh`.
+
+The build also downloads the previous stable Rust as its bootstrap compiler (listed with sha256 checksums in `src/stage0`). A rebuild gives the same toolchain functionally, but not byte for byte: Rust builds are not fully reproducible by default, and Tiny Core's 17.x packages change over time.
 
 ## Artifacts
 
@@ -53,6 +68,7 @@ The tarball is not in the image; get it from the GitHub release. Images up to 1.
 `make image` — only rebuilds the published image from `release/$RUST_VERSION`.
 
 Approximate build times:
+- `make build` for 1.99.1: 3h 11m on AMD Phenom II X6 + mechanical SATA + write-back settings + no src tarballs + no xz (build tree in a host directory)
 - `make build` for 1.97.0: 4h 16m on AMD Phenom II X6 + mechanical SATA + write-back settings (build tree in a host directory)
 - `make build` for 1.96.0: 3h 45m on AMD Phenom II X6 + mechanical SATA + write-back settings (build tree in a host directory)
 - `make build` for 1.95.0: ~15h on AMD Phenom II X6 + mechanical SATA (build tree inside the image)

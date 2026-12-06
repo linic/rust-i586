@@ -11,6 +11,10 @@
 # Exits with the exit status of x.py: a plain
 #   ./x.py dist | tee LOG_FILE
 # exits with the status of tee and hides a failed build.
+# Only .tar.gz archives are produced (the default is .tar.gz and
+# .tar.xz): the release publishes the .tar.gz. configure cannot set
+# this list (it would become the string "gz"), but x.py's own --set
+# reads TOML values.
 ##################################################################
 
 if [ ! $# -eq 2 ]; then
@@ -22,7 +26,7 @@ CPU_CORES="$2"
 STATUS_FILE="$(mktemp)"
 
 {
-  PKG_CONFIG_ALLOW_CROSS=1 ./x.py dist -j "$CPU_CORES" 2>&1
+  PKG_CONFIG_ALLOW_CROSS=1 ./x.py dist --set 'dist.compression-formats=["gz"]' -j "$CPU_CORES" 2>&1
   echo $? > "$STATUS_FILE"
 } | tee "$LOG_FILE"
 

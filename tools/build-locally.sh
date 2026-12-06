@@ -56,13 +56,15 @@ build()
   export CXXFLAGS="-march=pentium"
   export RUST_BACKTRACE=full
   # See the comment in config.additional_settings.toml for more details about why tools is set.
+  # dist.src-tarball=false: skip the rustc-src and rustc-src-gpl source archives, which are not
+  # published (the Rust project publishes the same source) and cost a long, disk-bound step.
   ./configure --set change-id=$CHANGE_ID \
     --set build.extended=true --set build.build=i686-unknown-linux-gnu \
     --set build.host=i586-unknown-linux-gnu --set build.target=i586-unknown-linux-gnu \
     --set build.tools=cargo,clippy,rustdoc \
     --set llvm.cflags='-lz -fcf-protection=none' --set llvm.cxxflags='-lz -fcf-protection=none' \
     --set llvm.ldflags='-lz -fcf-protection=none' --set llvm.targets=X86 \
-    --set llvm.download-ci-llvm=false
+    --set llvm.download-ci-llvm=false --set dist.src-tarball=false
   # Check the configuration.
   cat bootstrap.toml
   # Tiny Core keeps its CA bundle under /usr/local/etc/ssl and cargo does not look there
